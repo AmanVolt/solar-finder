@@ -2,6 +2,7 @@ import { distance, bearing, inside, nearestPoint, parseCoordinates, parseCoordin
 import { findPlaces, parseMapLink } from "./places.js";
 import { lookUp } from "./details.js";
 import { age, findPhotos, fullDate, monthYear, photoDateAt, photoShares } from "./dates.js";
+import { toKml } from "./kml.js";
 
 const TILE_URL = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
 // Browsers limit connections per server, so the scan uses both of Esri's addresses.
@@ -680,7 +681,7 @@ function renderSummary({ listed, photo, removed }) {
   renderAges(listed);
   $("restore").hidden = !removed.length;
   $("restore").textContent = `Restore ${number(removed.length)} removed`;
-  $("csv").disabled = $("geojson").disabled = !visible.length;
+  $("csv").disabled = $("geojson").disabled = $("kml").disabled = !visible.length;
 }
 
 /* "Oct 2025 (1 year old)" or "Nov 2021 to Oct 2025 (1 year to 5 years old)" */
@@ -876,7 +877,7 @@ function openPlace(id, move) {
     render();
   });
   const link = (href, textContent) => el("a", { href, textContent, target: "_blank", rel: "noopener" });
-  const actions = el("div", { className: "actions" }, copy, link(`https://www.google.com/maps/search/?api=1&query=${lat},${lon}`, "Google Maps"));
+  const actions = el("div", { className: "actions" }, copy, link(`https://www.google.com/maps/search/?api=1&query=${lat},${lon}`, "Google Maps"), link(`https://earth.google.com/web/search/${lat},${lon}`, "Google Earth"));
   if (place.link) actions.append(link(place.link, "OpenStreetMap"));
   actions.append(remove);
   const facts = el("dl");
@@ -981,6 +982,18 @@ $("geojson").addEventListener("click", () => {
     properties: { name: p.name, found_by: FOUND_BY[p.status], match: p.match, area_m2: Math.round(p.area), distance_m: Math.round(p.distance), output: p.output, link: p.link, photo_taken: isoDay(photoDateAt(state.photos || [], p.center)), listing_edited: isoDay(p.edited) },
   }));
   download("solar-panels.geojson", "application/geo+json", JSON.stringify({ type: "FeatureCollection", features }));
+});
+
+$("kml").addEventListener("click", () => {
+  const places = visible.map((p) => {
+    const taken = photoDateAt(state.photos || [], p.center);
+    return {
+      name: p.name, style: p.status, center: p.center, outlines: p.outlines,
+      facts: [["Found by", kindText(p)], ["Panel area", sizeText(p)], ["Output", p.output], ["Operator", p.operator],
+        ["Scanned photo taken", taken && fullDate(taken)], ["Listing last edited", p.edited && fullDate(p.edited)], ["Listing", p.link]],
+    };
+  });
+  download("solar-panels.kml", "application/vnd.google-earth.kml+xml", toKml("Solar Finder", places, COLOURS));
 });
 
 updateEstimate();

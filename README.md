@@ -33,6 +33,7 @@ Remote areas often have no close-up photo; the site says so when that happens.
 - `places.js`: address search, including Google Maps links and Plus Codes
 - `details.js`: building name and address of one site
 - `dates.js`: age of the photos and listings
+- `kml.js`: the Google Earth download
 - `geo.js`: map maths
 - `*.test.mjs`: tests (`node --test`)
 - `models/solar-segmentation.onnx`: the detector (161 MB). It is not in this repository; the page downloads it from Hugging Face.
