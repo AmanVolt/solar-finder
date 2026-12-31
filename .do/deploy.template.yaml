@@ -1,0 +1,10 @@
+spec:
+  name: solar-finder
+  static_sites:
+    - name: web
+      environment_slug: html
+      git:
+        repo_clone_url: https://github.com/AmanVolt/solar-finder.git
+        branch: main
+      source_dir: /
+      index_document: index.html
