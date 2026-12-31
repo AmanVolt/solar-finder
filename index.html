@@ -59,37 +59,37 @@
       <p id="map-status" class="hint"></p>
       <div id="notices"></div>
 
+      <div class="tabs" role="group" aria-label="Choose a list">
+        <button type="button" id="tab-listed" class="mapped" aria-pressed="true"><b id="count-listed">0</b> Listed sites</button>
+        <button type="button" id="tab-photo" class="spotted" aria-pressed="false"><b id="count-photo">0</b> Found in photo</button>
+        <button type="button" id="tab-both" class="both" aria-pressed="false"><b id="count-both">0</b> In both</button>
+      </div>
+      <label class="check"><input id="only-list" type="checkbox"> <span>Show only this list on the map</span></label>
+
       <div class="controls">
-        <div class="field">
-          <label for="source">Show</label>
-          <select id="source">
-            <option value="all">All panels</option>
-            <option value="mapped">On OpenStreetMap</option>
-            <option value="spotted">Spotted in photo</option>
-          </select>
-        </div>
         <div class="field">
           <label for="sensitivity">Photo matches</label>
           <select id="sensitivity">
-            <option value="0.8">Fewer mistakes</option>
-            <option value="0.65" selected>Balanced</option>
-            <option value="0.5">Find more</option>
+            <option value="0.8" selected>Strong matches only</option>
+            <option value="0.65">Strong and fair</option>
+            <option value="0.5">All, including weak</option>
           </select>
         </div>
         <div class="field">
           <label for="sort">Sort by</label>
           <select id="sort">
-            <option value="distance">Nearest</option>
-            <option value="area">Largest</option>
+            <option value="distance" selected>Distance, nearest first</option>
+            <option value="area">Size, largest first</option>
           </select>
         </div>
       </div>
 
+      <p id="empty" class="hint" hidden></p>
       <ol id="list"></ol>
       <button type="button" id="more" hidden>Show more</button>
       <div class="exports">
-        <button type="button" id="csv">Download CSV</button>
-        <button type="button" id="geojson">Download GeoJSON</button>
+        <button type="button" id="csv">Download list (CSV)</button>
+        <button type="button" id="geojson">Download list (GeoJSON)</button>
         <button type="button" id="restore" hidden>Restore removed</button>
       </div>
     </section>

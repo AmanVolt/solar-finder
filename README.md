@@ -19,9 +19,9 @@ The scan is an estimate. In testing against 64 known solar sites (US, India, Ger
 
 | Setting | Known sites found | Solar-free test tiles wrongly flagged |
 | --- | --- | --- |
-| Fewer mistakes | 26 of 64 | 4 of 72 |
-| Balanced | 34 of 64 | 9 of 72 |
-| Find more | 40 of 64 | 15 of 72 |
+| Strong matches only (default) | 26 of 64 | 4 of 72 |
+| Strong and fair | 34 of 64 | 9 of 72 |
+| All, including weak | 40 of 64 | 15 of 72 |
 
 The settings were tuned on these same sites, so expect real results to vary. Some known sites may be newer than the photo.
 Remote areas often have no close-up photo; the site says so when that happens.
@@ -31,6 +31,7 @@ Remote areas often have no close-up photo; the site says so when that happens.
 - `index.html`, `styles.css`, `app.js`: the page
 - `detector-worker.js`: the photo scan
 - `places.js`: address search, including Google Maps links and Plus Codes
+- `details.js`: building name and address of one site
 - `geo.js`: map maths
 - `*.test.mjs`: tests (`node --test`)
 - `models/solar-segmentation.onnx`: the detector (161 MB). It is not in this repository; the page downloads it from Hugging Face.

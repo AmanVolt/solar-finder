@@ -1,5 +1,6 @@
 import { distance, bearing, inside, nearestPoint, parseCoordinates, parseCoordinate, tilesInCircle, project } from "./geo.js";
 import { findPlaces, parseMapLink } from "./places.js";
+import { lookUp } from "./details.js";
 
 const TILE_URL = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
 // Browsers limit connections per server, so the scan uses both of Esri's addresses.
@@ -9,7 +10,6 @@ const OVERPASS = [
   "https://overpass.private.coffee/api/interpreter",
   "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
 ];
-const PHOTON = "https://photon.komoot.io/";
 const SCAN_ZOOM = 19;
 const MAX_RADIUS_KM = 25;
 const MAX_SCAN_KM = 5;
@@ -40,6 +40,7 @@ const state = {
   photoDate: null,
   shown: PAGE,
   selected: null,
+  tab: null, // chosen list; null picks one automatically
   removed: new Set(readRemoved()),
 };
 let searchId = 0;
@@ -117,8 +118,9 @@ const legend = L.control({ position: "bottomright" });
 legend.onAdd = () => {
   const box = el("div", { className: "legend" });
   box.append(
-    el("div", { className: "mapped" }, el("i"), "On OpenStreetMap"),
-    el("div", { className: "spotted" }, el("i"), "Spotted in photo"),
+    el("div", { className: "mapped" }, el("i"), "Listed site"),
+    el("div", { className: "spotted" }, el("i"), "Found in photo"),
+    el("div", { className: "both" }, el("i"), "Both"),
   );
   return box;
 };
@@ -127,7 +129,7 @@ legend.addTo(map);
 const layer = L.layerGroup().addTo(map);
 let circle = null;
 let centre = null;
-const popup = L.popup({ maxWidth: 300 });
+const popup = L.popup({ maxWidth: 300, maxHeight: 420 });
 popup.on("remove", () => {
   state.selected = null;
   markSelected();
@@ -366,6 +368,7 @@ function startSearch({ lat, lon, radius }) {
     photoDate: null,
     shown: PAGE,
     selected: null,
+    tab: null,
   });
   map.closePopup();
   drawArea(true);
@@ -605,57 +608,87 @@ function scheduleRender() {
   renderTimer ??= setTimeout(render, state.shapes.length > 1500 ? 2000 : 400);
 }
 
-let visible = [];
+let visible = []; // the open list
+let everything = []; // all lists, as drawn on the map
 
+const LISTS = ["listed", "photo", "both"];
+const MATCH_METRES = 12; // photo and map positions differ by a few metres
+
+/* Pair photo matches with listed sites, and sort both into the three lists. */
 function collect() {
   const minPeak = Number($("sensitivity").value);
-  const spotted = groupShapes(state.shapes.filter((s) => s.peak >= minPeak));
-  // A photo match on an already mapped place confirms it instead of repeating it.
-  const boxes = state.mapped.map((m) => (m.outlines.length ? L.latLngBounds(m.outlines.flat()) : L.latLngBounds([m.center, m.center])).pad(0.05));
-  const seen = new Set();
-  const fresh = spotted.filter((s) => {
-    const match = state.mapped.findIndex((m, i) => {
+  const isRemoved = (p) => state.removed.has(p.id);
+  const allPhoto = groupShapes(state.shapes.filter((s) => s.peak >= minPeak));
+  const mapped = state.mapped.filter((p) => !isRemoved(p));
+  const boxes = mapped.map((m) => L.latLngBounds(m.outlines.length ? m.outlines.flat() : [m.center]));
+  const margin = 40 / 111320;
+  const confirmed = new Set();
+
+  const photo = allPhoto.filter((p) => !isRemoved(p)).map((p) => {
+    const [lat, lon] = p.center;
+    const listed = mapped.find((m, i) => {
       const b = boxes[i];
-      const margin = 8 / 111320;
-      return s.center[0] >= b.getSouth() - margin && s.center[0] <= b.getNorth() + margin && s.center[1] >= b.getWest() - margin && s.center[1] <= b.getEast() + margin;
+      if (lat < b.getSouth() - margin || lat > b.getNorth() + margin || lon < b.getWest() - margin || lon > b.getEast() + margin) return false;
+      if (!m.outlines.length) return distance(p.center, m.center) <= 25;
+      return m.outlines.some((ring) => inside(p.center, ring)) || distance(p.center, nearestPoint(p.center, m.outlines)) <= MATCH_METRES;
     });
-    if (match >= 0) seen.add(state.mapped[match].id);
-    return match < 0;
+    if (listed) confirmed.add(listed.id);
+    return { ...p, status: listed ? "both" : "spotted" };
   });
-  const all = [...state.mapped.map((m) => ({ ...m, confirmed: seen.has(m.id) })), ...fresh];
-  const kept = all.filter((p) => !state.removed.has(p.id));
-  return { kept, removed: all.filter((p) => state.removed.has(p.id)).map((p) => p.id) };
+  const listed = mapped.map((m) => ({ ...m, status: confirmed.has(m.id) ? "both" : "mapped" }));
+  return {
+    listed,
+    photo,
+    both: listed.filter((p) => p.status === "both"),
+    removed: [...state.mapped, ...allPhoto].filter(isRemoved).map((p) => p.id),
+  };
 }
 
 function render() {
   clearTimeout(renderTimer);
   renderTimer = null;
   if (!state.search) return;
-  const { kept, removed } = collect();
-  const source = $("source").value;
-  const sort = $("sort").value;
-  visible = kept
-    .filter((p) => source === "all" || p.kind === source)
-    .sort((a, b) => (sort === "area" ? b.area - a.area : a.distance - b.distance));
+  const lists = collect();
+  // Open the listed sites first, or the photo list where nothing is listed.
+  const tab = state.tab || (!lists.listed.length && lists.photo.length && state.mappedStatus !== "loading" ? "photo" : "listed");
+  const byDistance = $("sort").value === "distance";
+  visible = lists[tab].sort((a, b) => (byDistance ? a.distance - b.distance : b.area - a.area));
+  everything = [...lists.listed, ...lists.photo];
 
-  renderSummary(kept, removed.length);
+  renderSummary(lists);
+  renderTabs(lists, tab);
   renderScan();
   renderNotices();
   renderList();
-  renderMap();
+  renderMap($("only-list").checked ? visible : everything);
 }
 
-function renderSummary(kept, removed) {
-  const mapped = kept.filter((p) => p.kind === "mapped").length;
-  const spotted = kept.length - mapped;
+function renderTabs(lists, tab) {
+  for (const name of LISTS) {
+    $(`tab-${name}`).setAttribute("aria-pressed", String(name === tab));
+    $(`count-${name}`).textContent = number(lists[name].length);
+  }
+  const loading = state.mappedStatus === "loading";
+  const scanning = ["loading", "running"].includes(state.scan?.status);
+  const empty = {
+    listed: loading ? "Looking up listed sites…" : state.mappedStatus === "failed" ? "Listed sites could not be loaded." : "No solar sites are listed on OpenStreetMap in this area.",
+    photo: !state.scan ? "The satellite photo wasn't scanned. Tick the scan box above and search again." : scanning ? "Nothing found yet. The scan is still running." : "No matches at this setting. Try \"Strong and fair\" under Photo matches.",
+    both: loading || scanning ? "No common sites yet. The search is still running." : "No site is both listed and found in the photo.",
+  }[tab];
+  $("empty").hidden = visible.length > 0;
+  $("empty").textContent = empty;
+}
+
+function renderSummary({ listed, photo, removed }) {
+  const total = listed.length + photo.filter((p) => p.status === "spotted").length;
   const busy = state.mappedStatus === "loading" || ["loading", "running"].includes(state.scan?.status);
-  $("results-title").textContent = kept.length ? `${plural(kept.length, spotted ? "likely solar place" : "solar place")} found` : busy ? "Searching…" : "No solar panels found";
-  const parts = [`${number(mapped)} on OpenStreetMap${state.scan ? `, ${number(spotted)} spotted in photo` : ""}.`];
+  $("results-title").textContent = total ? `${plural(total, photo.length ? "likely solar place" : "solar place")} found` : busy ? "Searching…" : "No solar panels found";
+  const parts = [];
   if (state.photoDate) parts.push(`Satellite photo taken ${state.photoDate.toLocaleDateString("en", { month: "short", year: "numeric", timeZone: "UTC" })}.`);
-  if (state.mappedDate) parts.push(`Map data updated ${state.mappedDate.toLocaleString("en", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}.`);
+  if (state.mappedDate) parts.push(`Listed sites updated ${state.mappedDate.toLocaleString("en", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}.`);
   $("map-status").textContent = parts.join(" ");
-  $("restore").hidden = !removed;
-  $("restore").textContent = `Restore ${number(removed)} removed`;
+  $("restore").hidden = !removed.length;
+  $("restore").textContent = `Restore ${number(removed.length)} removed`;
   $("csv").disabled = $("geojson").disabled = !visible.length;
 }
 
@@ -697,7 +730,10 @@ function renderNotices() {
 }
 
 const metres = (m) => (m < 1000 ? `${number(m)} m` : `${number(m / 1000, 1)} km`);
-const kindText = (p) => (p.kind === "spotted" ? `${p.match}, spotted in photo` : `On OpenStreetMap${p.confirmed ? ", also seen in photo" : ""}`);
+const kindText = (p) => {
+  const both = p.status === "both";
+  return p.kind === "spotted" ? `${p.match} in photo${both ? ", also listed" : ""}` : `Listed site${both ? ", also found in photo" : ""}`;
+};
 const sizeText = (p) => (p.area >= 1e5 ? `about ${number(p.area / 1e6, 1)} km²` : p.area >= 1 ? `about ${number(p.area)} m²` : "");
 const whereText = (p) => (p.distance < 1 ? "At the search centre" : `${metres(p.distance)} ${p.direction}`);
 
@@ -713,7 +749,7 @@ function renderList() {
         thumbnail(p),
         el("div", {},
           el("strong", { textContent: p.name }),
-          el("span", { className: `kind ${p.kind}`, textContent: kindText(p) }),
+          el("span", { className: `kind ${p.status}`, textContent: kindText(p) }),
           el("span", { textContent: [whereText(p), sizeText(p)].filter(Boolean).join(", ") }),
         ),
       );
@@ -762,7 +798,7 @@ function thumbnail(place) {
   return box;
 }
 
-const COLOURS = { mapped: "#19c3e6", spotted: "#ffb020" };
+const COLOURS = { mapped: "#19c3e6", spotted: "#ffb020", both: "#ff5fa2" };
 let drawn = new Map(); // id -> { group, key }
 
 // Smaller dots when zoomed out keep a busy area readable.
@@ -776,17 +812,17 @@ map.on("zoomend", () => {
   }
 });
 
-function renderMap() {
+function renderMap(places) {
   const next = new Map();
-  for (const p of visible) {
-    const key = `${p.outlines.length}|${Math.round(p.area)}`;
+  for (const p of places) {
+    const key = `${p.status}|${p.outlines.length}|${Math.round(p.area)}`;
     const old = drawn.get(p.id);
     if (old?.key === key) {
       next.set(p.id, old);
       drawn.delete(p.id);
       continue;
     }
-    const color = COLOURS[p.kind];
+    const color = COLOURS[p.status];
     const group = L.featureGroup();
     for (const ring of p.outlines) L.polygon(ring, { color, weight: 2, fillOpacity: 0.15 }).addTo(group);
     L.circleMarker(p.center, { radius: dotSize(), color: "#14193a", weight: 1.5, fillColor: color, fillOpacity: 1 }).addTo(group);
@@ -802,35 +838,11 @@ function renderMap() {
   drawn = next;
 }
 
-const addresses = new Map();
-
-async function findAddress([lat, lon]) {
-  const key = `${lat.toFixed(4)},${lon.toFixed(4)}`;
-  if (!addresses.has(key)) addresses.set(key, await photonAddress(lat, lon).catch(() => esriAddress(lat, lon)));
-  return addresses.get(key);
-}
-
-const joinUnique = (parts) => [...new Set(parts.filter(Boolean))].join(", ");
-
-async function photonAddress(lat, lon) {
-  const response = await fetch(`${PHOTON}reverse?${new URLSearchParams({ lat, lon, limit: 1, lang: "en" })}`);
-  const p = (await response.json()).features[0].properties;
-  return joinUnique([p.street || p.name, p.district, p.city || p.county, p.state]);
-}
-
-async function esriAddress(lat, lon) {
-  const params = new URLSearchParams({ location: `${lon},${lat}`, f: "json" });
-  const response = await fetch(`https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/reverseGeocode?${params}`);
-  const { address } = await response.json();
-  return address ? joinUnique([address.Address, address.District, address.City, address.Region]) : "";
-}
-
 function openPlace(id, move) {
-  const place = visible.find((p) => p.id === id);
+  const place = everything.find((p) => p.id === id);
   if (!place) return;
   const [lat, lon] = place.center;
   const coordinates = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
-  const address = el("p", { hidden: true });
   const copy = el("button", { type: "button", textContent: "Copy coordinates" });
   copy.addEventListener("click", async () => {
     try {
@@ -851,20 +863,22 @@ function openPlace(id, move) {
   const actions = el("div", { className: "actions" }, copy, link(`https://www.google.com/maps/search/?api=1&query=${lat},${lon}`, "Google Maps"));
   if (place.link) actions.append(link(place.link, "OpenStreetMap"));
   actions.append(remove);
-  const lines = [
-    kindText(place),
-    [sizeText(place), place.parts ? plural(place.parts, "listed panel group") : ""].filter(Boolean).join(", "),
-    place.output && `Output: ${place.output}`,
-    place.operator && `Operator: ${place.operator}`,
-    place.distance < 1 ? whereText(place) : `${whereText(place)} of centre`,
-  ].filter(Boolean);
-  const content = el("div", {},
-    el("h3", { textContent: place.name }),
-    address,
-    ...lines.map((textContent) => el("p", { textContent })),
-    el("p", { textContent: coordinates }),
-    actions,
-  );
+  const facts = el("dl");
+  const fact = (label, value) => {
+    const dd = el("dd", { textContent: value });
+    facts.append(el("dt", { textContent: label }), dd);
+    return dd;
+  };
+  const building = fact("Factory or building", "Looking up…");
+  const address = fact("Address", "Looking up…");
+  if (place.operator) fact("Operator", place.operator);
+  fact("Found by", kindText(place));
+  const size = [sizeText(place), place.parts ? plural(place.parts, "listed panel group") : ""].filter(Boolean).join(", ");
+  if (size) fact("Panel area", size);
+  if (place.output) fact("Output", place.output);
+  fact("Distance", place.distance < 1 ? whereText(place) : `${whereText(place)} of centre`);
+  fact("Coordinates", coordinates);
+  const content = el("div", {}, el("h3", { textContent: place.name }), facts, actions);
 
   if (move) {
     const bounds = L.latLngBounds(place.outlines.flat().concat([place.center]));
@@ -875,14 +889,26 @@ function openPlace(id, move) {
   state.selected = id;
   markSelected();
   document.querySelector("#list li.selected")?.scrollIntoView({ block: "nearest" });
-  findAddress(place.center).then((text) => {
-    address.textContent = text;
-    address.hidden = !text;
-    if (text) popup.update();
-  }).catch(() => {});
+  lookUp(place.center).then((info) => {
+    building.replaceChildren(info.building || (info.near ? "Not named on the map" : "No name found in the free map data"));
+    if (!info.building && info.near) {
+      building.append(el("small", { textContent: `Nearest business: ${info.near.name}, ${number(info.near.metres)} m away. It may be a neighbour.` }));
+    }
+    if (info.site) building.append(el("small", { textContent: `In ${info.site}` }));
+    address.textContent = info.address || "No address found";
+    popup.update();
+  });
 }
 
-for (const id of ["source", "sensitivity", "sort"]) {
+for (const name of LISTS) {
+  $(`tab-${name}`).addEventListener("click", () => {
+    state.tab = name;
+    state.shown = PAGE;
+    render();
+  });
+}
+$("only-list").addEventListener("change", render);
+for (const id of ["sensitivity", "sort"]) {
   $(id).addEventListener("change", () => {
     state.shown = PAGE;
     render();
@@ -900,6 +926,8 @@ $("restore").addEventListener("click", () => {
 
 /* ---------- Downloads ---------- */
 
+const FOUND_BY = { mapped: "Listed", spotted: "Photo", both: "Listed and photo" };
+
 function download(name, type, text) {
   const url = URL.createObjectURL(new Blob([text], { type }));
   el("a", { href: url, download: name }).click();
@@ -910,10 +938,10 @@ $("csv").addEventListener("click", () => {
   // A leading = + - @ in a text cell could run as a spreadsheet formula.
   const text = (value) => `"${String(value).replace(/^[=+\-@\t\r]/, "'$&").replaceAll('"', '""')}"`;
   const lines = visible.map((p) => [
-    text(p.name), text(p.kind === "mapped" ? "OpenStreetMap" : "Satellite photo"), text(p.match || ""),
+    text(p.name), text(FOUND_BY[p.status]), text(p.match || ""),
     p.center[0].toFixed(6), p.center[1].toFixed(6), Math.round(p.distance), Math.round(p.area) || "", text(p.output || ""), text(p.link || ""),
   ].join(","));
-  download("solar-panels.csv", "text/csv", "\ufeff" + ["name,source,match,latitude,longitude,distance_m,area_m2,output,link", ...lines].join("\r\n"));
+  download("solar-panels.csv", "text/csv", "\ufeff" + ["name,found_by,match,latitude,longitude,distance_m,area_m2,output,link", ...lines].join("\r\n"));
 });
 
 $("geojson").addEventListener("click", () => {
@@ -928,7 +956,7 @@ $("geojson").addEventListener("click", () => {
     geometry: p.outlines.length
       ? { type: "MultiPolygon", coordinates: p.outlines.map((ring) => [flip(ring)]) }
       : { type: "Point", coordinates: [p.center[1], p.center[0]] },
-    properties: { name: p.name, source: p.kind, match: p.match, area_m2: Math.round(p.area), distance_m: Math.round(p.distance), output: p.output, link: p.link },
+    properties: { name: p.name, found_by: FOUND_BY[p.status], match: p.match, area_m2: Math.round(p.area), distance_m: Math.round(p.distance), output: p.output, link: p.link },
   }));
   download("solar-panels.geojson", "application/geo+json", JSON.stringify({ type: "FeatureCollection", features }));
 });
