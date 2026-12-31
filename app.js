@@ -1,6 +1,7 @@
 import { distance, bearing, inside, nearestPoint, parseCoordinates, parseCoordinate, tilesInCircle, project } from "./geo.js";
 import { findPlaces, parseMapLink } from "./places.js";
 import { lookUp } from "./details.js";
+import { age, findPhotos, fullDate, monthYear, photoDateAt, photoShares } from "./dates.js";
 
 const TILE_URL = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
 // Browsers limit connections per server, so the scan uses both of Esri's addresses.
@@ -33,11 +34,11 @@ const state = {
   search: null, // { lat, lon, radius (metres), name }
   mapped: [],
   mappedStatus: "idle",
-  mappedDate: null,
   mappedCut: false,
   shapes: [],
   scan: null, // { status, stats, started, ... }
-  photoDate: null,
+  photos: null, // satellite photos under the circle; null until loaded
+  photoShares: [],
   shown: PAGE,
   selected: null,
   tab: null, // chosen list; null picks one automatically
@@ -361,11 +362,11 @@ function startSearch({ lat, lon, radius }) {
     search: { lat, lon, radius },
     mapped: [],
     mappedStatus: "loading",
-    mappedDate: null,
     mappedCut: false,
     shapes: [],
     scan: null,
-    photoDate: null,
+    photos: null,
+    photoShares: [],
     shown: PAGE,
     selected: null,
     tab: null,
@@ -377,7 +378,7 @@ function startSearch({ lat, lon, radius }) {
   if (matchMedia("(max-width: 800px)").matches) $("map").scrollIntoView({ behavior: "smooth" });
 
   loadMapped(id);
-  loadPhotoDate(id);
+  loadPhotoDates(id);
   if ($("scan-toggle").checked) startScan();
   clearInterval(refreshTimer);
   refreshTimer = setInterval(() => {
@@ -388,7 +389,7 @@ function startSearch({ lat, lon, radius }) {
 async function loadMapped(id) {
   const { lat, lon, radius } = state.search;
   const near = `(around:${Math.round(radius)},${lat},${lon})`;
-  const query = `[out:json][timeout:50];(nwr["generator:source"="solar"]${near};nwr["plant:source"="solar"]${near};);out geom ${MAX_MAPPED};`;
+  const query = `[out:json][timeout:50];(nwr["generator:source"="solar"]${near};nwr["plant:source"="solar"]${near};);out meta geom ${MAX_MAPPED};`;
   for (const url of OVERPASS) {
     try {
       const response = await fetch(url, {
@@ -402,7 +403,6 @@ async function loadMapped(id) {
       if (id !== searchId) return;
       state.mapped = readMapped(data.elements);
       state.mappedCut = data.elements.length >= MAX_MAPPED;
-      state.mappedDate = new Date(data.osm3s?.timestamp_osm_base || Date.now());
       state.mappedStatus = "ready";
       render();
       return;
@@ -449,6 +449,7 @@ function readMapped(elements) {
       area: outlines.reduce((sum, ring) => sum + ringArea(ring), 0),
       link: `https://www.openstreetmap.org/${e.type}/${e.id}`,
       parts: 0,
+      edited: e.timestamp ? new Date(e.timestamp) : null,
     };
   }).filter(Boolean);
 
@@ -477,21 +478,14 @@ function ringArea(ring) {
   return Math.abs(sum / 2) * kx * 111320;
 }
 
-async function loadPhotoDate(id) {
-  const { lat, lon } = state.search;
-  const params = new URLSearchParams({
-    f: "json", geometry: `${lon},${lat}`, geometryType: "esriGeometryPoint", sr: 4326, layers: "all", tolerance: 0,
-    mapExtent: [lon - 0.001, lat - 0.001, lon + 0.001, lat + 0.001].join(), imageDisplay: "800,800,96", returnGeometry: false,
-  });
-  try {
-    const data = await (await fetch(`https://services.arcgisonline.com/arcgis/rest/services/World_Imagery/MapServer/identify?${params}`)).json();
-    const raw = data.results?.map((r) => r.attributes["DATE (YYYYMMDD)"]).find((d) => /^\d{8}$/.test(d));
-    if (!raw || id !== searchId) return;
-    state.photoDate = new Date(Date.UTC(raw.slice(0, 4), raw.slice(4, 6) - 1, raw.slice(6)));
-    render();
-  } catch {
-    /* The photo date is a nice extra; carry on without it. */
-  }
+async function loadPhotoDates(id) {
+  const { lat, lon, radius } = state.search;
+  const circle = { lat, lon, radius: Math.min(radius, MAX_SCAN_KM * 1000) };
+  const photos = await findPhotos(circle, SCAN_ZOOM).catch(() => []); // the dates are an extra; carry on without them
+  if (id !== searchId) return;
+  state.photos = photos;
+  state.photoShares = photoShares(photos, circle);
+  render();
 }
 
 /* ---------- Satellite photo scan ---------- */
@@ -683,13 +677,33 @@ function renderSummary({ listed, photo, removed }) {
   const total = listed.length + photo.filter((p) => p.status === "spotted").length;
   const busy = state.mappedStatus === "loading" || ["loading", "running"].includes(state.scan?.status);
   $("results-title").textContent = total ? `${plural(total, photo.length ? "likely solar place" : "solar place")} found` : busy ? "Searching…" : "No solar panels found";
-  const parts = [];
-  if (state.photoDate) parts.push(`Satellite photo taken ${state.photoDate.toLocaleDateString("en", { month: "short", year: "numeric", timeZone: "UTC" })}.`);
-  if (state.mappedDate) parts.push(`Listed sites updated ${state.mappedDate.toLocaleString("en", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}.`);
-  $("map-status").textContent = parts.join(" ");
+  renderAges(listed);
   $("restore").hidden = !removed.length;
   $("restore").textContent = `Restore ${number(removed.length)} removed`;
   $("csv").disabled = $("geojson").disabled = !visible.length;
+}
+
+/* "Oct 2025 (1 year old)" or "Nov 2021 to Oct 2025 (1 year to 5 years old)" */
+function dateSpan(oldest, newest) {
+  if (monthYear(oldest) === monthYear(newest)) return `${monthYear(newest)} (${age(newest)} old)`;
+  return `${monthYear(oldest)} to ${monthYear(newest)} (${age(newest)} to ${age(oldest)} old)`;
+}
+
+function renderAges(listed) {
+  const shares = state.photoShares;
+  const main = shares.find((s) => s.share > 0.5);
+  const photo = !state.photos ? "Checking dates…" : shares.length ? (main && shares.length > 1 ? "Mostly " : "") + dateSpan((main || shares.at(-1)).date, (main || shares[0]).date) : "Date not known here";
+  $("photo-age").replaceChildren(photo);
+  if (shares.length > 1) {
+    const percent = (share) => (share < 0.01 ? "under 1%" : `${number(share * 100)}%`);
+    $("photo-age").append(el("small", { textContent: shares.map((s) => `${percent(s.share)} of area: ${fullDate(s.date)}, ${age(s.date)} old`).join("\n") }));
+  }
+
+  const edits = listed.map((p) => p.edited).filter(Boolean).sort((a, b) => a - b);
+  $("listed-age").replaceChildren({
+    loading: "Checking dates…",
+    failed: "Not loaded",
+  }[state.mappedStatus] || (edits.length ? `Last edited ${dateSpan(edits[0], edits.at(-1))}` : "No listed sites here"));
 }
 
 function renderScan() {
@@ -879,6 +893,9 @@ function openPlace(id, move) {
   if (size) fact("Panel area", size);
   if (place.output) fact("Output", place.output);
   fact("Distance", place.distance < 1 ? whereText(place) : `${whereText(place)} of centre`);
+  const taken = photoDateAt(state.photos || [], place.center);
+  if (taken) fact("Satellite photo taken", `${fullDate(taken)} (${age(taken)} old)`);
+  if (place.edited) fact("Listing last edited", `${fullDate(place.edited)} (${age(place.edited)} ago)`);
   fact("Coordinates", coordinates);
   const content = el("div", {}, el("h3", { textContent: place.name }), facts, actions);
 
@@ -930,6 +947,7 @@ $("restore").addEventListener("click", () => {
 
 /* ---------- Downloads ---------- */
 
+const isoDay = (date) => date?.toISOString().slice(0, 10) || "";
 const FOUND_BY = { mapped: "Listed", spotted: "Photo", both: "Listed and photo" };
 
 function download(name, type, text) {
@@ -943,9 +961,9 @@ $("csv").addEventListener("click", () => {
   const text = (value) => `"${String(value).replace(/^[=+\-@\t\r]/, "'$&").replaceAll('"', '""')}"`;
   const lines = visible.map((p) => [
     text(p.name), text(FOUND_BY[p.status]), text(p.match || ""),
-    p.center[0].toFixed(6), p.center[1].toFixed(6), Math.round(p.distance), Math.round(p.area) || "", text(p.output || ""), text(p.link || ""),
+    p.center[0].toFixed(6), p.center[1].toFixed(6), Math.round(p.distance), Math.round(p.area) || "", text(p.output || ""), text(p.link || ""), isoDay(photoDateAt(state.photos || [], p.center)), isoDay(p.edited),
   ].join(","));
-  download("solar-panels.csv", "text/csv", "\ufeff" + ["name,found_by,match,latitude,longitude,distance_m,area_m2,output,link", ...lines].join("\r\n"));
+  download("solar-panels.csv", "text/csv", "\ufeff" + ["name,found_by,match,latitude,longitude,distance_m,area_m2,output,link,photo_taken,listing_edited", ...lines].join("\r\n"));
 });
 
 $("geojson").addEventListener("click", () => {
@@ -960,7 +978,7 @@ $("geojson").addEventListener("click", () => {
     geometry: p.outlines.length
       ? { type: "MultiPolygon", coordinates: p.outlines.map((ring) => [flip(ring)]) }
       : { type: "Point", coordinates: [p.center[1], p.center[0]] },
-    properties: { name: p.name, found_by: FOUND_BY[p.status], match: p.match, area_m2: Math.round(p.area), distance_m: Math.round(p.distance), output: p.output, link: p.link },
+    properties: { name: p.name, found_by: FOUND_BY[p.status], match: p.match, area_m2: Math.round(p.area), distance_m: Math.round(p.distance), output: p.output, link: p.link, photo_taken: isoDay(photoDateAt(state.photos || [], p.center)), listing_edited: isoDay(p.edited) },
   }));
   download("solar-panels.geojson", "application/geo+json", JSON.stringify({ type: "FeatureCollection", features }));
 });

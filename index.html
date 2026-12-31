@@ -56,7 +56,10 @@
         <progress id="scan-bar" max="1" value="0" aria-label="Scan progress"></progress>
       </div>
       <h2 id="results-title" aria-live="polite"></h2>
-      <p id="map-status" class="hint"></p>
+      <dl id="ages" aria-label="How old the data is">
+        <dt>Satellite photos taken</dt><dd id="photo-age"></dd>
+        <dt>Listed sites</dt><dd id="listed-age"></dd>
+      </dl>
       <div id="notices"></div>
 
       <div class="tabs" role="group" aria-label="Choose a list">

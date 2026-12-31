@@ -120,6 +120,10 @@ h2 { margin: 0 0 2px; font-size: 21px; line-height: 1.25; }
 .tabs button { min-height: 62px; padding: 6px 4px; font-size: 14px; border-bottom: 5px solid var(--colour); }
 .tabs b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
 .tabs button[aria-pressed="true"] { background: var(--cell); color: #fff; border-color: var(--cell); border-bottom-color: var(--colour); }
+#ages { margin: 8px 0 0; }
+#ages dt { color: var(--muted); font-size: 14px; }
+#ages dd { margin: 0 0 8px; font-variant-numeric: tabular-nums; }
+#ages small { display: block; color: var(--muted); font-size: 14px; white-space: pre-line; }
 #empty { padding: 14px 0; }
 .thumb { position: relative; width: 68px; height: 68px; border-radius: 4px; overflow: hidden; background: #1d2430; }
 .thumb canvas { position: absolute; max-width: none; }
