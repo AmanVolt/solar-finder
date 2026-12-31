@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Solar Finder</title>
+  <meta name="description" content="Find solar panels around any place on a satellite map.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231b2a6b'/%3E%3Cpath d='M7 9h8v6H7zM17 9h8v6h-8zM7 17h8v6H7zM17 17h8v6h-8z' fill='%23ffb020'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main id="panel">
+    <header>
+      <h1>Solar Finder</h1>
+      <p>Find solar panels around any place.</p>
+    </header>
+
+    <form id="search" autocomplete="off" novalidate>
+      <div class="field">
+        <label for="place">Location</label>
+        <div class="with-button">
+          <input id="place" type="text" placeholder="City, address or landmark" role="combobox"
+                 aria-expanded="false" aria-controls="suggestions" aria-autocomplete="list">
+          <button type="button" id="locate">Use mine</button>
+        </div>
+        <ul id="suggestions" role="listbox" aria-label="Matching places" hidden></ul>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label for="lat">Latitude</label>
+          <input id="lat" type="text" inputmode="text" placeholder="23.0215">
+        </div>
+        <div class="field">
+          <label for="lon">Longitude</label>
+          <input id="lon" type="text" inputmode="text" placeholder="72.5801">
+        </div>
+        <div class="field">
+          <label for="radius">Radius (km)</label>
+          <input id="radius" type="number" min="0.2" max="25" step="any" value="1">
+        </div>
+      </div>
+      <label class="check"><input id="scan-toggle" type="checkbox" checked> <span>Also scan the satellite photo for unlisted panels</span></label>
+      <p id="estimate" class="hint"></p>
+      <p id="form-error" class="error" role="alert" hidden></p>
+      <button type="submit" id="submit">Find solar panels</button>
+    </form>
+
+    <section id="results" hidden aria-labelledby="results-title">
+      <div id="scan-status" hidden>
+        <div class="scan-line"><span id="scan-text" role="status"></span><button type="button" id="scan-button">Stop</button></div>
+        <progress id="scan-bar" max="1" value="0" aria-label="Scan progress"></progress>
+      </div>
+      <h2 id="results-title" aria-live="polite"></h2>
+      <p id="map-status" class="hint"></p>
+      <div id="notices"></div>
+
+      <div class="controls">
+        <div class="field">
+          <label for="source">Show</label>
+          <select id="source">
+            <option value="all">All panels</option>
+            <option value="mapped">On OpenStreetMap</option>
+            <option value="spotted">Spotted in photo</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="sensitivity">Photo matches</label>
+          <select id="sensitivity">
+            <option value="0.8">Fewer mistakes</option>
+            <option value="0.65" selected>Balanced</option>
+            <option value="0.5">Find more</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="sort">Sort by</label>
+          <select id="sort">
+            <option value="distance">Nearest</option>
+            <option value="area">Largest</option>
+          </select>
+        </div>
+      </div>
+
+      <ol id="list"></ol>
+      <button type="button" id="more" hidden>Show more</button>
+      <div class="exports">
+        <button type="button" id="csv">Download CSV</button>
+        <button type="button" id="geojson">Download GeoJSON</button>
+        <button type="button" id="restore" hidden>Restore removed</button>
+      </div>
+    </section>
+  </main>
+
+  <div id="map" aria-label="Map of solar panels"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
