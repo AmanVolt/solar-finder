@@ -2,7 +2,7 @@
 
 Find solar panels around any place on a satellite map. No sign-in, no API keys.
 
-**Live site:** https://amanvolt.github.io/solar-finder/
+**Live site:** https://solar-finder-zqpb6.ondigitalocean.app/
 
 ## Run it
 
@@ -35,7 +35,7 @@ Remote areas often have no close-up photo; the site says so when that happens.
 
 ## Hosting
 
-It is a static site, published with GitHub Pages from the `main` branch.
+It is a static site, published on DigitalOcean App Platform from the `main` branch. After a push, press Deploy in the dashboard.
 The map, place search and OpenStreetMap lookups use free public services meant for light use.
 Check Esri's terms for scanning its imagery, and get your own accounts for a busy or commercial site.
 
