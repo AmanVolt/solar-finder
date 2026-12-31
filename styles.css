@@ -72,6 +72,7 @@ button:disabled { opacity: .6; cursor: default; }
 .check { display: flex; gap: 8px; align-items: center; font-size: 15px; }
 .check input { width: 18px; height: 18px; margin: 0; accent-color: var(--cell); }
 .hint { margin: 0; font-size: 14px; color: var(--muted); }
+.note { margin: 0; overflow-wrap: anywhere; }
 .error { margin: 0; color: var(--error); font-weight: 500; }
 
 #suggestions {
@@ -93,7 +94,8 @@ progress::-webkit-progress-bar { background: #dde2f1; }
 progress::-webkit-progress-value { background: var(--spotted); }
 progress::-moz-progress-bar { background: var(--spotted); }
 h2 { margin: 0 0 2px; font-size: 21px; line-height: 1.25; }
-#notices p { margin: 10px 0 0; padding: 10px 12px; border-radius: 6px; background: #fff1d3; font-size: 15px; }
+#notices p { margin: 10px 0 0; }
+#notices p, .note { padding: 10px 12px; border-radius: 6px; background: #fff1d3; font-size: 15px; }
 .controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 16px 0 6px; }
 
 #list { margin: 0; padding: 0; list-style: none; }

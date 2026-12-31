@@ -1,4 +1,5 @@
 import { distance, bearing, inside, nearestPoint, parseCoordinates, parseCoordinate, tilesInCircle, project } from "./geo.js";
+import { findPlaces, parseMapLink } from "./places.js";
 
 const TILE_URL = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
 // Browsers limit connections per server, so the scan uses both of Esri's addresses.
@@ -108,7 +109,7 @@ const labels = L.tileLayer(
 ).addTo(map);
 L.control.layers({ Satellite: satellite, Streets: streets }, { "Place names": labels }, { position: "topright" }).addTo(map);
 map.attributionControl.addAttribution(
-  'Solar data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Search by <a href="https://photon.komoot.io">Photon</a> · Detector by <a href="https://huggingface.co/Muemmel/solar-pv-segmentation-brandenburg">Muemmel</a>, CC BY 4.0',
+  'Solar data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Search by <a href="https://photon.komoot.io">Photon</a> and <a href="https://www.esri.com">Esri</a> · Detector by <a href="https://huggingface.co/Muemmel/solar-pv-segmentation-brandenburg">Muemmel</a>, CC BY 4.0',
 );
 L.control.scale({ position: "topleft", imperial: false }).addTo(map);
 
@@ -138,6 +139,7 @@ map.on("click", (event) => {
   const { lat, lng } = event.latlng.wrap();
   setCoordinates(lat, lng);
   $("place").value = "";
+  showPlaceNote(null);
 });
 
 /* ---------- Search form ---------- */
@@ -173,6 +175,7 @@ function drawArea(fit = false) {
       const point = centre.getLatLng().wrap();
       setCoordinates(point.lat, point.lng);
       $("place").value = "";
+      showPlaceNote(null);
     });
   }
   centre.setLatLng([lat, lon]);
@@ -204,6 +207,7 @@ function duration(seconds) {
   return `about ${plural(Math.max(1, minutes), "minute")}`;
 }
 
+for (const id of ["lat", "lon"]) $(id).addEventListener("input", () => showPlaceNote(null));
 for (const id of ["lat", "lon", "radius"]) $(id).addEventListener("change", () => drawArea(true));
 $("radius").addEventListener("input", updateEstimate);
 $("scan-toggle").addEventListener("change", updateEstimate);
@@ -222,6 +226,7 @@ $("locate").addEventListener("click", () => {
     ({ coords }) => {
       $("locate").disabled = false;
       $("place").value = "";
+      showPlaceNote(null);
       setCoordinates(coords.latitude, coords.longitude);
       drawArea(true);
     },
@@ -239,24 +244,6 @@ let suggestions = [];
 let active = -1;
 let suggestTimer;
 let suggestRequest = 0;
-
-const placeLabel = (p) => {
-  const street = p.street ? [p.housenumber, p.street].filter(Boolean).join(" ") : "";
-  const detail = [street, p.district, p.city, p.county, p.state, p.country].filter(Boolean);
-  const name = p.name || detail.shift() || "Unnamed place";
-  return { name, detail: [...new Set(detail)].filter((part) => part !== name).join(", ") };
-};
-
-async function findPlaces(text, limit = 5) {
-  const response = await fetch(`${PHOTON}api/?${new URLSearchParams({ q: text, limit, lang: "en" })}`);
-  if (!response.ok) throw new Error("Place search failed");
-  const { features } = await response.json();
-  return features.map((f) => ({
-    ...placeLabel(f.properties),
-    lat: f.geometry.coordinates[1],
-    lon: f.geometry.coordinates[0],
-  }));
-}
 
 function renderSuggestions(items) {
   suggestions = items;
@@ -285,10 +272,21 @@ function closeSuggestions() {
 
 function choosePlace(item) {
   closeSuggestions();
-  $("place").value = [item.name, item.detail].filter(Boolean).join(", ");
+  // Keep the visitor's own words when the match is only approximate.
+  if (!item.missing?.length) $("place").value = [item.name, item.detail].filter(Boolean).join(", ");
   showFormError("");
   setCoordinates(item.lat, item.lon);
   drawArea(true);
+  showPlaceNote(item);
+}
+
+/* Say plainly when only part of an address could be placed. */
+function showPlaceNote(item) {
+  const missing = item?.missing || [];
+  $("place-note").hidden = !missing.length;
+  if (missing.length) {
+    $("place-note").textContent = `Not on the map: ${missing.join(", ")}. The pin is at the closest match, ${item.name}. Drag it to the exact spot if you need to, then search again.`;
+  }
 }
 
 $("place").addEventListener("input", () => {
@@ -296,18 +294,19 @@ $("place").addEventListener("input", () => {
   const text = $("place").value.trim();
   // The old coordinates belong to the old text.
   $("lat").value = $("lon").value = "";
-  const typed = parseCoordinates(text);
+  showPlaceNote(null);
+  const typed = parseCoordinates(text) || parseMapLink(text);
   if (typed) {
     closeSuggestions();
     setCoordinates(typed.lat, typed.lon);
     return;
   }
   const request = ++suggestRequest;
-  if (text.length < 3) return renderSuggestions([]);
+  if (text.length < 3 || /^https?:/i.test(text)) return renderSuggestions([]);
   suggestTimer = setTimeout(async () => {
     const items = await findPlaces(text).catch(() => []);
     if (request === suggestRequest) renderSuggestions(items);
-  }, 350);
+  }, 400);
 });
 $("place").addEventListener("blur", closeSuggestions);
 $("place").addEventListener("keydown", (event) => {
@@ -330,10 +329,13 @@ $("search").addEventListener("submit", async (event) => {
   showFormError("");
   const text = $("place").value.trim();
   if (!$("lat").value.trim() && !$("lon").value.trim() && text) {
+    if (/^https?:/i.test(text)) {
+      return showFormError("This link doesn't contain coordinates. Open it, then copy the full link from the browser's address bar.", "place");
+    }
     $("submit").disabled = true;
     try {
-      const [first] = await findPlaces(text, 1);
-      if (!first) return showFormError(`No place found for "${text}". Check the spelling or enter coordinates.`, "place");
+      const [first] = await findPlaces(text, { limit: 1, thorough: true });
+      if (!first) return showFormError(`No place found for "${text}". Try the area or town name, paste a Google Maps link, or click the map.`, "place");
       choosePlace(first);
     } catch {
       return showFormError("Place search isn't responding. Enter coordinates or click the map instead.", "lat");
@@ -804,14 +806,23 @@ const addresses = new Map();
 
 async function findAddress([lat, lon]) {
   const key = `${lat.toFixed(4)},${lon.toFixed(4)}`;
-  if (!addresses.has(key)) {
-    const response = await fetch(`${PHOTON}reverse?${new URLSearchParams({ lat, lon, limit: 1, lang: "en" })}`);
-    const { features } = await response.json();
-    const p = features[0]?.properties;
-    const road = p && (p.street || p.name);
-    addresses.set(key, p ? [...new Set([road, p.district, p.city || p.county, p.state].filter(Boolean))].join(", ") : "");
-  }
+  if (!addresses.has(key)) addresses.set(key, await photonAddress(lat, lon).catch(() => esriAddress(lat, lon)));
   return addresses.get(key);
+}
+
+const joinUnique = (parts) => [...new Set(parts.filter(Boolean))].join(", ");
+
+async function photonAddress(lat, lon) {
+  const response = await fetch(`${PHOTON}reverse?${new URLSearchParams({ lat, lon, limit: 1, lang: "en" })}`);
+  const p = (await response.json()).features[0].properties;
+  return joinUnique([p.street || p.name, p.district, p.city || p.county, p.state]);
+}
+
+async function esriAddress(lat, lon) {
+  const params = new URLSearchParams({ location: `${lon},${lat}`, f: "json" });
+  const response = await fetch(`https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/reverseGeocode?${params}`);
+  const { address } = await response.json();
+  return address ? joinUnique([address.Address, address.District, address.City, address.Region]) : "";
 }
 
 function openPlace(id, move) {

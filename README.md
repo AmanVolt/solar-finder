@@ -30,7 +30,9 @@ Remote areas often have no close-up photo; the site says so when that happens.
 
 - `index.html`, `styles.css`, `app.js`: the page
 - `detector-worker.js`: the photo scan
-- `geo.js`, `geo.test.mjs`: map maths and its tests (`node --test`)
+- `places.js`: address search, including Google Maps links and Plus Codes
+- `geo.js`: map maths
+- `*.test.mjs`: tests (`node --test`)
 - `models/solar-segmentation.onnx`: the detector (161 MB). It is not in this repository; the page downloads it from Hugging Face.
 
 ## Hosting
@@ -41,6 +43,6 @@ Check Esri's terms for scanning its imagery, and get your own accounts for a bus
 
 ## Credits
 
-Imagery: Esri, Vantor, Earthstar Geographics. Solar data: OpenStreetMap contributors (ODbL). Place search: Photon by Komoot.
+Imagery: Esri, Vantor, Earthstar Geographics. Solar data: OpenStreetMap contributors (ODbL). Place search: Photon by Komoot, and Esri.
 Detector: [Muemmel/solar-pv-segmentation-brandenburg](https://huggingface.co/Muemmel/solar-pv-segmentation-brandenburg), CC BY 4.0,
 trained on © GeoBasis-DE/LGB (2021-2024), dl-de/by-2-0 imagery. Contrast adjustment and thresholds were added here.

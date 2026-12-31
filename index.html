@@ -23,12 +23,13 @@
       <div class="field">
         <label for="place">Location</label>
         <div class="with-button">
-          <input id="place" type="text" placeholder="City, address or landmark" role="combobox"
+          <input id="place" type="text" placeholder="Address, place or Google Maps link" role="combobox"
                  aria-expanded="false" aria-controls="suggestions" aria-autocomplete="list">
           <button type="button" id="locate">Use mine</button>
         </div>
         <ul id="suggestions" role="listbox" aria-label="Matching places" hidden></ul>
       </div>
+      <p id="place-note" class="note" role="status" hidden></p>
       <div class="row">
         <div class="field">
           <label for="lat">Latitude</label>
