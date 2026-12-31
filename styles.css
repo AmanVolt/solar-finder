@@ -155,3 +155,8 @@ h2 { margin: 0 0 2px; font-size: 21px; line-height: 1.25; }
   #results { order: 4; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+
+/* On a phone the popup needs the whole map width. */
+@media (max-width: 800px) {
+  .has-popup .leaflet-control:not(.leaflet-control-attribution) { visibility: hidden; }
+}

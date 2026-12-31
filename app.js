@@ -838,6 +838,8 @@ function renderMap(places) {
   drawn = next;
 }
 
+map.on("popupopen popupclose", (event) => map.getContainer().classList.toggle("has-popup", event.type === "popupopen"));
+
 function openPlace(id, move) {
   const place = everything.find((p) => p.id === id);
   if (!place) return;
@@ -882,9 +884,11 @@ function openPlace(id, move) {
 
   if (move) {
     const bounds = L.latLngBounds(place.outlines.flat().concat([place.center]));
-    map.fitBounds(bounds, { maxZoom: 19, padding: [60, 60] });
+    map.fitBounds(bounds, { maxZoom: 19, padding: [60, 60], animate: false }); // so the popup is placed on the final view
     if (matchMedia("(max-width: 800px)").matches) $("map").scrollIntoView({ behavior: "smooth" });
   }
+  // Fit the popup inside small maps, such as on a phone.
+  popup.options.maxHeight = Math.min(420, map.getSize().y - 80);
   popup.setLatLng(place.center).setContent(content).openOn(map);
   state.selected = id;
   markSelected();
